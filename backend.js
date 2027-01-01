@@ -1,0 +1,13 @@
+// Supabase bağlantısı. Anahtar herkese açık türdendir; erişimi veritabanı kuralları sınırlar.
+const SB_URL='https://dglthfgioaorggzorllu.supabase.co',sb=supabase.createClient(SB_URL,'sb_publishable_4Hm_NVA0kh8BBaYPoRLP9w_6XLY8mVQ');
+const MAIL=u=>u+'@odak-arkadasim.invalid',imgUrl=p=>p?SB_URL+'/storage/v1/object/public/gorsel/'+p:'';
+const okUser=u=>/^[a-z0-9_]{3,20}$/.test(u);
+const dbErr=e=>{throw Object.assign(new Error(e.message),{code:e.code&&!/fetch|network/i.test(e.message)?(e.code==='42501'?'denied':'db'):'unavailable'})};
+async function hesap(action,o={}){const{data:{session}}=await sb.auth.getSession();let r;try{r=await fetch(SB_URL+'/functions/v1/hesap',{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,...o})})}catch{return{error:'net'}}return r.json().catch(()=>({error:'server'}))}
+const ERR={username:'Kullanıcı adı 3-20 karakter olmalı: küçük harf (a-z), rakam ve alt çizgi.',password:'Şifre en az 8 karakter olmalı ve kolay tahmin edilmemeli.',taken:'Bu kullanıcı adı alınmış, başka bir tane dene.',busy:'Çok fazla deneme yapıldı. Bir saat sonra tekrar dene.',net:'Bağlantı kurulamadı. İnternetini kontrol et.'};
+async function signIn(u,p){const{error}=await sb.auth.signInWithPassword({email:MAIL(u),password:p});return error?(error.status===400?'Kullanıcı adı ya da şifre yanlış.':error.status===429?ERR.busy:ERR.net):''}
+async function loadSite(){const[a,b,c]=await Promise.all([sb.from('mascots').select('*').order('created_at'),sb.from('settings').select('data').eq('id','site').single(),sb.from('items').select('*').order('created_at').order('id')]);if(c.error)dbErr(c.error);applyItems(c.data);if(a.error)dbErr(a.error);if(b.error)dbErr(b.error);return{cat:a.data,site:b.data.data,items:c.data}}
+// Uygulamanın kullandığı küçük belge arayüzü
+const store=uid=>{const own='data/users/'+uid,snap=(id,d)=>({id,data:()=>d}),tab=p=>p.startsWith(own+'/')?['docs',{user_id:uid,key:p.slice(own.length+1)}]:[p.split('/')[0],{user_id:p.split('/')[1]}];
+ return{doc(p){const[t,k]=tab(p);return{async set(data){const{error}=await sb.from(t).upsert({...k,data});if(error)dbErr(error)}}},
+  collection(c){return{watch(next,bad,every){let last=0;const go=async()=>{if(document.hidden&&last)return;const q=c===own?sb.from('docs').select('key,data').eq('user_id',uid):sb.from(c).select('user_id,data').limit(1000);const{data,error}=await q;if(error){if(!last)bad?.(error);return}last=Date.now();next(data.map(x=>snap(x.key??x.user_id,x.data)))};go();if(every)setInterval(go,every);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>4000)go()})}}}}};
